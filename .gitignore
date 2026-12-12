@@ -1,0 +1,17 @@
+# Python cache
+__pycache__/
+*.py[cod]
+venv/
+
+# Local logs & config
+*.log
+log.txt
+config.json
+
+# ADB binaries & build output
+adb.exe
+AdbWinApi.dll
+AdbWinUsbApi.dll
+dist/
+build/
+*.spec
