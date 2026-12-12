@@ -13,7 +13,7 @@ class FarmerGUI:
     def __init__(self, root):
         self.root = root
         self.root.title("ABT ADB Automator - LDPlayer Edition")
-        self.root.geometry("490x570")
+        self.root.geometry("490x530")
         self.root.resizable(False, False)
 
         self.farmer = None
@@ -24,10 +24,8 @@ class FarmerGUI:
         """Memuat pengaturan dari config.json jika ada."""
         default_cfg = {
             "adb_address": "emulator-5554",
-            "claim_x": 800,
-            "claim_y": 740,
-            "close_x": 800,
-            "close_y": 740
+            "claim_x": 590,
+            "claim_y": 740
         }
         if os.path.exists(CONFIG_FILE):
             try:
@@ -37,14 +35,12 @@ class FarmerGUI:
                 return default_cfg
         return default_cfg
 
-    def _save_config(self, addr, cx, cy, clx, cly):
+    def _save_config(self, addr, cx, cy):
         """Menyimpan pengaturan terakhir ke config.json."""
         data = {
             "adb_address": addr,
             "claim_x": cx,
-            "claim_y": cy,
-            "close_x": clx,
-            "close_y": cly
+            "claim_y": cy
         }
         with open(CONFIG_FILE, "w") as f:
             json.dump(data, f, indent=4)
@@ -53,8 +49,8 @@ class FarmerGUI:
         main_frame = ttk.Frame(self.root, padding=15)
         main_frame.pack(fill=tk.BOTH, expand=True)
 
-        # 1. Konfigurasi ADB & Koordinat
-        config_frame = ttk.LabelFrame(main_frame, text="Pengaturan Koneksi & Koordinat (Resolusi 1600x900)", padding=10)
+        # 1. Konfigurasi ADB & Koordinat SKIP BONUS
+        config_frame = ttk.LabelFrame(main_frame, text="Pengaturan Koneksi & Tombol SKIP BONUS (1600x900)", padding=10)
         config_frame.pack(fill=tk.X, pady=(0, 10))
 
         ttk.Label(config_frame, text="ADB Address:").grid(row=0, column=0, sticky=tk.W, pady=3)
@@ -62,7 +58,7 @@ class FarmerGUI:
         self.adb_entry.insert(0, self.config["adb_address"])
         self.adb_entry.grid(row=0, column=1, sticky=tk.W, padx=5)
 
-        ttk.Label(config_frame, text="Koordinat Claim (X, Y):").grid(row=1, column=0, sticky=tk.W, pady=3)
+        ttk.Label(config_frame, text="Koordinat SKIP BONUS:").grid(row=1, column=0, sticky=tk.W, pady=3)
         claim_box = ttk.Frame(config_frame)
         claim_box.grid(row=1, column=1, sticky=tk.W, padx=5)
 
@@ -74,20 +70,8 @@ class FarmerGUI:
         self.y_entry.insert(0, str(self.config["claim_y"]))
         self.y_entry.pack(side=tk.LEFT)
 
-        ttk.Label(config_frame, text="Koordinat Tutup Pop-up:").grid(row=2, column=0, sticky=tk.W, pady=3)
-        close_box = ttk.Frame(config_frame)
-        close_box.grid(row=2, column=1, sticky=tk.W, padx=5)
-
-        self.close_x_entry = ttk.Entry(close_box, width=8)
-        self.close_x_entry.insert(0, str(self.config["close_x"]))
-        self.close_x_entry.pack(side=tk.LEFT)
-        ttk.Label(close_box, text=" , ").pack(side=tk.LEFT)
-        self.close_y_entry = ttk.Entry(close_box, width=8)
-        self.close_y_entry.insert(0, str(self.config["close_y"]))
-        self.close_y_entry.pack(side=tk.LEFT)
-
         self.test_btn = ttk.Button(config_frame, text="🎯 Tes Klik", command=self.test_click)
-        self.test_btn.grid(row=1, column=2, rowspan=2, padx=(10, 0), sticky=tk.NS)
+        self.test_btn.grid(row=0, column=2, rowspan=2, padx=(10, 0), sticky=tk.NS)
 
         # 2. Pengaturan Mode & Siklus Farming
         farm_frame = ttk.LabelFrame(main_frame, text="Mode Farming Otomatis", padding=10)
@@ -96,7 +80,7 @@ class FarmerGUI:
         self.mode_var = tk.IntVar(value=1)
         ttk.Radiobutton(
             farm_frame,
-            text="7-Day Full Streak (+1 Hari Berurutan - Gems + Coins + Peti)",
+            text="7-Day Full Streak (+1 Hari Berurutan - Gems + Coins + Pigs)",
             variable=self.mode_var,
             value=1
         ).grid(row=0, column=0, columnspan=3, sticky=tk.W)
@@ -157,20 +141,18 @@ class FarmerGUI:
         addr = self.adb_entry.get().strip()
         cx = int(self.x_entry.get().strip())
         cy = int(self.y_entry.get().strip())
-        clx = int(self.close_x_entry.get().strip())
-        cly = int(self.close_y_entry.get().strip())
-        return addr, cx, cy, clx, cly
+        return addr, cx, cy
 
     def test_click(self):
         try:
-            addr, cx, cy, clx, cly = self._get_inputs()
+            addr, cx, cy = self._get_inputs()
         except ValueError:
             self.write_log("[ERROR] Pastikan koordinat berupa angka!")
             return
 
-        self._save_config(addr, cx, cy, clx, cly)
+        self._save_config(addr, cx, cy)
         adb = ADBHelper(device_address=addr)
-        farmer = ABTFarmer(adb=adb, claim_coords=(cx, cy), close_coords=(clx, cly))
+        farmer = ABTFarmer(adb=adb, claim_coords=(cx, cy))
         threading.Thread(
             target=farmer.test_click_sequence,
             args=(self.write_log,),
@@ -179,7 +161,7 @@ class FarmerGUI:
 
     def start_process(self):
         try:
-            addr, cx, cy, clx, cly = self._get_inputs()
+            addr, cx, cy = self._get_inputs()
             cycles = int(self.cycles_entry.get().strip())
             day_step = self.mode_var.get()
 
@@ -190,7 +172,7 @@ class FarmerGUI:
             self.write_log("[ERROR] Pastikan koordinat dan jumlah siklus berupa angka!")
             return
 
-        self._save_config(addr, cx, cy, clx, cly)
+        self._save_config(addr, cx, cy)
 
         self.start_btn.config(state=tk.DISABLED)
         self.stop_btn.config(state=tk.NORMAL)
@@ -198,8 +180,7 @@ class FarmerGUI:
         adb = ADBHelper(device_address=addr)
         self.farmer = ABTFarmer(
             adb=adb,
-            claim_coords=(cx, cy),
-            close_coords=(clx, cly)
+            claim_coords=(cx, cy)
         )
 
         worker = threading.Thread(

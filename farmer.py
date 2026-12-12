@@ -4,10 +4,9 @@ from adb_helper import ADBHelper, ADBConnectionError
 
 
 class ABTFarmer:
-    def __init__(self, adb: ADBHelper, claim_coords=(590, 740), close_coords=(250, 500)):
+    def __init__(self, adb: ADBHelper, claim_coords=(590, 740)):
         self.adb = adb
         self.claim_x, self.claim_y = claim_coords
-        self.close_x, self.close_y = close_coords
         self.package_name = "com.rovio.angrybirdstransformers"
         self.is_running = False
         self.current_sim_date = datetime.now()
@@ -20,22 +19,19 @@ class ABTFarmer:
         return datetime.now()
 
     def test_click_sequence(self, log_callback=print):
-        """Menguji klik tombol SKIP BONUS dan Tutup Pop-up sekali tanpa mengubah tanggal."""
+        """Menguji klik tombol SKIP BONUS sekali tanpa mengubah tanggal."""
         try:
             log_callback("[TEST] Menghubungkan ke LDPlayer...")
             self.adb.connect()
-            log_callback(f"[TEST] Klik 1 (SKIP BONUS) di ({self.claim_x}, {self.claim_y})...")
+            log_callback(f"[TEST] Klik SKIP BONUS di ({self.claim_x}, {self.claim_y})...")
             self.adb.tap(self.claim_x, self.claim_y)
-            time.sleep(2.0)
-            log_callback(f"[TEST] Klik 2 (Tutup Pop-up) di ({self.close_x}, {self.close_y})...")
-            self.adb.tap(self.close_x, self.close_y)
-            log_callback("[TEST] Selesai! Cek apakah hadiah ter-claim di layar LDPlayer.")
+            log_callback("[TEST] Selesai! Cek apakah tombol SKIP BONUS tertekan.")
         except ADBConnectionError as e:
             log_callback(f"[ERROR] {e}")
 
     def start_farming(self, cycles=70, day_step=1, log_callback=print):
         """
-        Melanjutkan farming dari tanggal yang sedang aktif di LDPlayer:
+        Memajukan tanggal dan menekan SKIP BONUS secara berulang terus-menerus:
         - day_step = 1 -> Mode 7-Day Streak (Hari 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 berulang)
         - day_step = 2 -> Mode Gems Only (memutus streak agar dapat hadiah Day 1 terus)
         """
@@ -48,7 +44,6 @@ class ABTFarmer:
             self.adb.check_root()
             self.adb.set_auto_time(False)
 
-            # Mulai dari tanggal yang sedang aktif di emulator (bukan tanggal PC)
             self.current_sim_date = self._get_device_date()
             log_callback(f"[INIT] Tanggal awal emulator: {self.current_sim_date.strftime('%Y-%m-%d %H:%M')}")
 
@@ -57,6 +52,7 @@ class ABTFarmer:
                     log_callback("[STOP] Proses dihentikan oleh pengguna.")
                     break
 
+                # Majukan tanggal simulasi
                 self.current_sim_date += timedelta(days=day_step)
 
                 if self.current_sim_date >= max_safe_date:
@@ -70,17 +66,11 @@ class ABTFarmer:
                 )
 
                 self.adb.set_system_time(self.current_sim_date)
-                time.sleep(3.5)  # Tunggu pop-up Daily Reward muncul
+                time.sleep(2.5)  # Jeda agar pop-up Daily Reward siap diklik
 
-                # Klik 1: Tekan tombol SKIP BONUS
+                # Hanya klik tombol SKIP BONUS (tanpa klik tutup pop-up)
                 self.adb.tap(self.claim_x, self.claim_y)
-                time.sleep(2.2)
-
-                # Klik 2 & 3: Tutup animasi/dialog hadiah dengan aman tanpa kena tombol iklan
-                self.adb.tap(self.close_x, self.close_y)
-                time.sleep(1.2)
-                self.adb.tap(self.close_x, self.close_y)
-                time.sleep(1.0)
+                time.sleep(1.8)
 
             self.apply_time_fix(log_callback)
 
