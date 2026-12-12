@@ -1,19 +1,21 @@
 import subprocess
 import os
 
-class ADBConnection(Exception):
+
+class ADBConnectionError(Exception):
     """Custom exception ketika gagal terhubung atau menjalankan perintah ke ADB"""
     pass
 
+
 class ADBHelper:
-    def __init__(self, device_address="127.0.0.1.5555", timeout=10):
+    def __init__(self, device_address="127.0.0.1:5555", timeout=10):
         self.device = device_address
         self.timeout = timeout
         self.adb_path = self._resolve_adb_path()
 
     def _resolve_adb_path(self):
         """Mencari lokasi adb.exe di folder proyek atau PATH sistem"""
-        local_adb = os.path.join(os.getcwd, "adb.exe")
+        local_adb = os.path.join(os.getcwd(), "adb.exe")
         if os.path.exists(local_adb):
             return local_adb
         return "adb"
@@ -36,13 +38,13 @@ class ADBHelper:
             )
         except subprocess.TimeoutExpired:
             raise ADBConnectionError(
-                f"Perintah ADB timeout setelah {self.timeout} detik. Cek apakah bluestack merespons"
+                f"Perintah ADB timeout setelah {self.timeout} detik. Cek apakah BlueStacks merespons"
             )
         except Exception as e:
             raise ADBConnectionError(f"Terjadi kesalahan tak terduga pada ADB: {e}")
 
     def connect(self):
-        """Menghubungkan ADB ke Bluestacks dan melempar exception jika gagal"""
+        """Menghubungkan ADB ke BlueStacks dan melempar exception jika gagal"""
         out, err = self.run_cmd(["connect", self.device])
         output_text = (out or err).lower()
 
@@ -59,13 +61,14 @@ class ADBHelper:
             raise ADBConnectionError(f"Koneksi ke {self.device} terputus saat menjalankan perintah")
         return out
 
-    def tap(self, x , y):
+    def tap(self, x, y):
         """Mensimulasikan sentuhan layar pada koordinat (x, y)"""
-        print(f"[ADB Tap] Klik koordinat ({x, y})")
+        print(f"[ADB Tap] Klik koordinat ({x}, {y})")
         self.shell(f"input tap {x} {y}")
 
+
 if __name__ == "__main__":
-    adb = ADBHelper(device_address="127.0.0.1.5555")
+    adb = ADBHelper(device_address="127.0.0.1:5555")
 
     try:
         adb.connect()
