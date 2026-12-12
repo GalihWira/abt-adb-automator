@@ -8,7 +8,7 @@ class ADBConnectionError(Exception):
 
 
 class ADBHelper:
-    def __init__(self, device_address="127.0.0.1:5555", timeout=10):
+    def __init__(self, device_address="emulator-5554", timeout=10):
         self.device = device_address
         self.timeout = timeout
         self.adb_path = self._resolve_adb_path()
@@ -33,18 +33,26 @@ class ADBHelper:
             return result.stdout.strip(), result.stderr.strip()
 
         except FileNotFoundError:
-            raise ADBConnectionError(
-                "File 'adb.exe' tidak ditemukan"
-            )
+            raise ADBConnectionError("File 'adb.exe' tidak ditemukan.")
         except subprocess.TimeoutExpired:
             raise ADBConnectionError(
-                f"Perintah ADB timeout setelah {self.timeout} detik. Cek apakah BlueStacks merespons"
+                f"Perintah ADB timeout setelah {self.timeout} detik. Cek apakah LDPlayer merespons."
             )
         except Exception as e:
             raise ADBConnectionError(f"Terjadi kesalahan tak terduga pada ADB: {e}")
 
     def connect(self):
-        """Menghubungkan ADB ke BlueStacks dan melempar exception jika gagal"""
+        """Menghubungkan ADB ke Emulator (mendukung emulator-5554 dan IP:Port)"""
+        # Jika memakai emulator-5554, perangkat sudah terhubung otomatis secara lokal
+        if self.device.startswith("emulator-"):
+            out, _ = self.run_cmd(["devices"])
+            if f"{self.device}\tdevice" in out or f"{self.device} device" in out:
+                print(f"[ADB Connect] Perangkat lokal {self.device} siap.")
+                return True
+            raise ADBConnectionError(
+                f"Perangkat {self.device} tidak ditemukan. Pastikan LDPlayer 9 sudah terbuka."
+            )
+
         out, err = self.run_cmd(["connect", self.device])
         output_text = (out or err).lower()
 
@@ -58,8 +66,16 @@ class ADBHelper:
         """Menjalankan perintah shell di dalam Android"""
         out, err = self.run_cmd(["-s", self.device, "shell", command])
         if "device offline" in err.lower() or "not found" in err.lower():
-            raise ADBConnectionError(f"Koneksi ke {self.device} terputus saat menjalankan perintah")
+            raise ADBConnectionError(f"Koneksi ke {self.device} terputus saat menjalankan perintah.")
         return out
+
+    def check_root(self):
+        """Memastikan akses root aktif di LDPlayer"""
+        out = self.shell("su -c id")
+        if "uid=0(root)" not in out:
+            raise ADBConnectionError(
+                "Akses Root ditolak! Aktifkan 'Hak root' di Pengaturan LDPlayer -> Lainnya."
+            )
 
     def tap(self, x, y):
         """Mensimulasikan sentuhan layar pada koordinat (x, y)"""
@@ -73,25 +89,12 @@ class ADBHelper:
 
     def set_system_time(self, dt_obj):
         """Mengubah tanggal & jam sistem Android (membutuhkan akses Root / su)."""
-        # Format wajib perintah date Android: MMDDhhmmYYYY.ss
         formatted_time = dt_obj.strftime("%m%d%H%M%Y.%S")
         out = self.shell(f"su -c 'date {formatted_time}'")
         if "permission denied" in out.lower() or "not found" in out.lower():
-            raise ADBConnectionError("Gagal mengubah tanggal! Pastikan BlueStacks sudah di-Root.")
+            raise ADBConnectionError("Gagal mengubah tanggal! Pastikan LDPlayer sudah di-Root.")
 
     def restart_app(self, package_name):
         """Menutup paksa lalu membuka kembali aplikasi game."""
         self.shell(f"am force-stop {package_name}")
         self.shell(f"monkey -p {package_name} -c android.intent.category.LAUNCHER 1")
-
-if __name__ == "__main__":
-    adb = ADBHelper(device_address="127.0.0.1:5555")
-
-    try:
-        adb.connect()
-        android_ver = adb.shell("getprop ro.build.version.release")
-        print(f"Versi Android Emulator: {android_ver}")
-        adb.tap(960, 540)
-
-    except ADBConnectionError as e:
-        print(f"[ERROR] {e}")
