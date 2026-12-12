@@ -66,6 +66,23 @@ class ADBHelper:
         print(f"[ADB Tap] Klik koordinat ({x}, {y})")
         self.shell(f"input tap {x} {y}")
 
+    def set_auto_time(self, enabled=False):
+        """Mematikan atau menyalakan sinkronisasi jam otomatis Android."""
+        val = "1" if enabled else "0"
+        self.shell(f"settings put global auto_time {val}")
+
+    def set_system_time(self, dt_obj):
+        """Mengubah tanggal & jam sistem Android (membutuhkan akses Root / su)."""
+        # Format wajib perintah date Android: MMDDhhmmYYYY.ss
+        formatted_time = dt_obj.strftime("%m%d%H%M%Y.%S")
+        out = self.shell(f"su -c 'date {formatted_time}'")
+        if "permission denied" in out.lower() or "not found" in out.lower():
+            raise ADBConnectionError("Gagal mengubah tanggal! Pastikan BlueStacks sudah di-Root.")
+
+    def restart_app(self, package_name):
+        """Menutup paksa lalu membuka kembali aplikasi game."""
+        self.shell(f"am force-stop {package_name}")
+        self.shell(f"monkey -p {package_name} -c android.intent.category.LAUNCHER 1")
 
 if __name__ == "__main__":
     adb = ADBHelper(device_address="127.0.0.1:5555")
