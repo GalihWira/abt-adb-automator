@@ -1,8 +1,12 @@
+import json
+import os
 import threading
 import tkinter as tk
 from tkinter import ttk, scrolledtext
 from adb_helper import ADBHelper
 from farmer import ABTFarmer
+
+CONFIG_FILE = "config.json"
 
 
 class FarmerGUI:
@@ -13,7 +17,25 @@ class FarmerGUI:
         self.root.resizable(False, False)
 
         self.farmer = None
+        self.config = self._load_config()
         self._build_ui()
+
+    def _load_config(self):
+        """Memuat pengaturan dari config.json jika ada."""
+        default_cfg = {"adb_address": "127.0.0.1:5555", "claim_x": 720, "claim_y": 890}
+        if os.path.exists(CONFIG_FILE):
+            try:
+                with open(CONFIG_FILE, "r") as f:
+                    return {**default_cfg, **json.load(f)}
+            except Exception:
+                return default_cfg
+        return default_cfg
+
+    def _save_config(self, addr, x, y):
+        """Menyimpan pengaturan terakhir ke config.json."""
+        data = {"adb_address": addr, "claim_x": x, "claim_y": y}
+        with open(CONFIG_FILE, "w") as f:
+            json.dump(data, f, indent=4)
 
     def _build_ui(self):
         main_frame = ttk.Frame(self.root, padding=15)
@@ -25,7 +47,7 @@ class FarmerGUI:
 
         ttk.Label(config_frame, text="ADB Address:").grid(row=0, column=0, sticky=tk.W, pady=3)
         self.adb_entry = ttk.Entry(config_frame, width=22)
-        self.adb_entry.insert(0, "127.0.0.1:5555")
+        self.adb_entry.insert(0, self.config["adb_address"])
         self.adb_entry.grid(row=0, column=1, sticky=tk.W, padx=5)
 
         ttk.Label(config_frame, text="Koordinat Claim (X, Y):").grid(row=1, column=0, sticky=tk.W, pady=3)
@@ -33,20 +55,20 @@ class FarmerGUI:
         coord_box.grid(row=1, column=1, sticky=tk.W, padx=5)
 
         self.x_entry = ttk.Entry(coord_box, width=8)
-        self.x_entry.insert(0, "720")
+        self.x_entry.insert(0, str(self.config["claim_x"]))
         self.x_entry.pack(side=tk.LEFT)
 
         ttk.Label(coord_box, text=" , ").pack(side=tk.LEFT)
 
         self.y_entry = ttk.Entry(coord_box, width=8)
-        self.y_entry.insert(0, "890")
+        self.y_entry.insert(0, str(self.config["claim_y"]))
         self.y_entry.pack(side=tk.LEFT)
 
         # 2. Pengaturan Mode & Siklus Farming
         farm_frame = ttk.LabelFrame(main_frame, text="Mode Farming", padding=10)
         farm_frame.pack(fill=tk.X, pady=(0, 10))
 
-        self.mode_var = tk.IntVar(value=2)  # 2 = Gems (+2 hari), 1 = Resources (+1 hari)
+        self.mode_var = tk.IntVar(value=2)
         ttk.Radiobutton(
             farm_frame, text="Farm Gems (+2 Hari / Siklus)", variable=self.mode_var, value=2
         ).grid(row=0, column=0, columnspan=2, sticky=tk.W)
@@ -78,7 +100,6 @@ class FarmerGUI:
         self.log_area.pack(fill=tk.BOTH, expand=True)
 
     def write_log(self, message):
-        """Menampilkan pesan log ke kotak teks secara thread-safe."""
         def _append():
             self.log_area.config(state=tk.NORMAL)
             self.log_area.insert(tk.END, message + "\n")
@@ -102,13 +123,15 @@ class FarmerGUI:
             self.write_log("[ERROR] Pastikan koordinat X, Y, dan jumlah siklus berupa angka!")
             return
 
+        # Simpan konfigurasi terbaru ke config.json
+        self._save_config(addr, x, y)
+
         self.start_btn.config(state=tk.DISABLED)
         self.stop_btn.config(state=tk.NORMAL)
 
         adb = ADBHelper(device_address=addr)
         self.farmer = ABTFarmer(adb=adb, claim_coords=(x, y))
 
-        # Jalankan farming di thread terpisah agar UI tidak freeze
         worker = threading.Thread(
             target=self._run_worker,
             args=(cycles, day_step),
@@ -122,7 +145,6 @@ class FarmerGUI:
             day_step=day_step,
             log_callback=self.write_log
         )
-        # Kembalikan status tombol setelah selesai
         self.root.after(0, self._reset_buttons)
 
     def stop_process(self):
