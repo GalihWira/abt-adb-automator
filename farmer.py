@@ -12,6 +12,20 @@ class ABTFarmer:
         self.is_running = False
         self.current_sim_date = datetime.now()
 
+    def test_click_sequence(self, log_callback=print):
+        """Menguji klik tombol Claim dan Tutup Pop-up sekali tanpa mengubah tanggal."""
+        try:
+            log_callback("[TEST] Menghubungkan ke LDPlayer...")
+            self.adb.connect()
+            log_callback(f"[TEST] Klik 1 (Claim) di ({self.claim_x}, {self.claim_y})...")
+            self.adb.tap(self.claim_x, self.claim_y)
+            time.sleep(2.0)
+            log_callback(f"[TEST] Klik 2 (Tutup Pop-up) di ({self.close_x}, {self.close_y})...")
+            self.adb.tap(self.close_x, self.close_y)
+            log_callback("[TEST] Selesai! Cek apakah tombol tertekan di layar LDPlayer.")
+        except ADBConnectionError as e:
+            log_callback(f"[ERROR] {e}")
+
     def start_farming(self, cycles=70, day_step=1, log_callback=print):
         """
         Menjalankan siklus time-skip otomatis:
@@ -33,10 +47,10 @@ class ABTFarmer:
                     log_callback("[STOP] Proses dihentikan oleh pengguna.")
                     break
 
-                # Majukan tanggal simulasi (+1 hari untuk 7-Day Streak)
+                # Majukan tanggal simulasi
                 self.current_sim_date += timedelta(days=day_step)
 
-                # Pengaman agar Android tidak crash melewati batas tahun 2038
+                # Pengaman batas kalender Android Tahun 2038
                 if self.current_sim_date >= max_safe_date:
                     log_callback("[WARN] Mendekati batas kalender Android 2038. Menghentikan loop dengan aman.")
                     break
@@ -48,15 +62,19 @@ class ABTFarmer:
                 )
 
                 self.adb.set_system_time(self.current_sim_date)
-                time.sleep(2.5)  # Jeda agar pop-up Daily Reward muncul
+                time.sleep(3.5)  # Jeda agar pop-up Daily Reward muncul penuh
 
                 # Klik 1: Tekan tombol CLAIM
                 self.adb.tap(self.claim_x, self.claim_y)
-                time.sleep(1.8)  # Jeda animasi peti/hadiah terbuka
+                time.sleep(2.5)  # Jeda animasi peti / hadiah terbuka
 
-                # Klik 2: Tutup pop-up konfirmasi/peti hadiah (penting untuk Hari ke-3, 5, dan 7)
+                # Klik 2: Tutup pop-up hadiah / konfirmasi
                 self.adb.tap(self.close_x, self.close_y)
-                time.sleep(1.2)
+                time.sleep(1.5)
+
+                # Klik 3 (Cadangan): Tutup sisa dialog peti / promo jika masih terbuka
+                self.adb.tap(self.close_x, self.close_y)
+                time.sleep(1.0)
 
             # Kembalikan tanggal ke normal di akhir sesi agar aman disinkronkan ke HP
             self.apply_time_fix(log_callback)

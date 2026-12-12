@@ -13,7 +13,7 @@ class FarmerGUI:
     def __init__(self, root):
         self.root = root
         self.root.title("ABT ADB Automator - LDPlayer Edition")
-        self.root.geometry("480x540")
+        self.root.geometry("490x570")
         self.root.resizable(False, False)
 
         self.farmer = None
@@ -86,6 +86,9 @@ class FarmerGUI:
         self.close_y_entry.insert(0, str(self.config["close_y"]))
         self.close_y_entry.pack(side=tk.LEFT)
 
+        self.test_btn = ttk.Button(config_frame, text="🎯 Tes Klik", command=self.test_click)
+        self.test_btn.grid(row=1, column=2, rowspan=2, padx=(10, 0), sticky=tk.NS)
+
         # 2. Pengaturan Mode & Siklus Farming
         farm_frame = ttk.LabelFrame(main_frame, text="Mode Farming Otomatis", padding=10)
         farm_frame.pack(fill=tk.X, pady=(0, 10))
@@ -150,13 +153,33 @@ class FarmerGUI:
 
         self.root.after(0, _append)
 
+    def _get_inputs(self):
+        addr = self.adb_entry.get().strip()
+        cx = int(self.x_entry.get().strip())
+        cy = int(self.y_entry.get().strip())
+        clx = int(self.close_x_entry.get().strip())
+        cly = int(self.close_y_entry.get().strip())
+        return addr, cx, cy, clx, cly
+
+    def test_click(self):
+        try:
+            addr, cx, cy, clx, cly = self._get_inputs()
+        except ValueError:
+            self.write_log("[ERROR] Pastikan koordinat berupa angka!")
+            return
+
+        self._save_config(addr, cx, cy, clx, cly)
+        adb = ADBHelper(device_address=addr)
+        farmer = ABTFarmer(adb=adb, claim_coords=(cx, cy), close_coords=(clx, cly))
+        threading.Thread(
+            target=farmer.test_click_sequence,
+            args=(self.write_log,),
+            daemon=True
+        ).start()
+
     def start_process(self):
         try:
-            addr = self.adb_entry.get().strip()
-            cx = int(self.x_entry.get().strip())
-            cy = int(self.y_entry.get().strip())
-            clx = int(self.close_x_entry.get().strip())
-            cly = int(self.close_y_entry.get().strip())
+            addr, cx, cy, clx, cly = self._get_inputs()
             cycles = int(self.cycles_entry.get().strip())
             day_step = self.mode_var.get()
 
