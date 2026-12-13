@@ -1,94 +1,137 @@
 import time
 from datetime import datetime, timedelta
-from adb_helper import ADBHelper, ADBConnectionError
+from adb_helper import ADBConnectionError
 
 
 class ABTFarmer:
-    def __init__(self, adb: ADBHelper, claim_coords=(590, 740)):
-        self.adb = adb
-        self.claim_x, self.claim_y = claim_coords
-        self.package_name = "com.rovio.angrybirdstransformers"
+    PACKAGE_NAME = "com.rovio.angrybirdstransformers"
+
+    def __init__(self, adb_helper, log_callback, progress_callback, finish_callback):
+        self.adb = adb_helper
+        self.log = log_callback
+        self.update_progress = progress_callback
+        self.on_finish = finish_callback
         self.is_running = False
-        self.current_sim_date = datetime.now()
 
-    def _get_device_date(self):
-        """Membaca tanggal dan jam yang sedang aktif di LDPlayer."""
-        epoch_str = self.adb.shell("date +%s").strip()
-        if epoch_str.isdigit():
-            return datetime.fromtimestamp(int(epoch_str))
-        return datetime.now()
+    def _sleep(self, seconds):
+        steps = int(seconds * 5)
+        for _ in range(steps):
+            if not self.is_running:
+                return False
+            time.sleep(0.2)
+        return self.is_running
 
-    def test_click_sequence(self, log_callback=print):
-        """Menguji klik tombol SKIP BONUS sekali tanpa mengubah tanggal."""
-        try:
-            log_callback("[TEST] Menghubungkan ke LDPlayer...")
-            self.adb.connect()
-            log_callback(f"[TEST] Klik SKIP BONUS di ({self.claim_x}, {self.claim_y})...")
-            self.adb.tap(self.claim_x, self.claim_y)
-            log_callback("[TEST] Selesai! Cek apakah tombol SKIP BONUS tertekan.")
-        except ADBConnectionError as e:
-            log_callback(f"[ERROR] {e}")
-
-    def start_farming(self, cycles=70, day_step=1, log_callback=print):
-        """
-        Memajukan tanggal dan menekan SKIP BONUS secara berulang terus-menerus:
-        - day_step = 1 -> Mode 7-Day Streak (Hari 1 -> 2 -> 3 -> 4 -> 5 -> 6 -> 7 berulang)
-        - day_step = 2 -> Mode Gems Only (memutus streak agar dapat hadiah Day 1 terus)
-        """
+    def start_farming(self, mode, cycles, skip_coords, start_date_str):
         self.is_running = True
+        step_days = 1 if mode == "streak" else 2
         max_safe_date = datetime(2037, 12, 1)
 
         try:
-            log_callback("[INIT] Menghubungkan ke LDPlayer 9...")
+            current_dt = datetime.strptime(start_date_str.strip(), "%Y-%m-%d").replace(
+                hour=8, minute=0, second=0
+            )
+        except ValueError:
+            self.log("[ERROR] Format Tanggal Mulai harus YYYY-MM-DD (contoh: 2027-01-01).")
+            self.is_running = False
+            self.on_finish()
+            return
+
+        if current_dt >= max_safe_date:
+            self.log("[ERROR] Tanggal mulai harus sebelum 2037-12-01 agar sistem Android tidak crash.")
+            self.is_running = False
+            self.on_finish()
+            return
+
+        try:
+            self.log("[INIT] Menghubungkan ke LDPlayer 9...")
             self.adb.connect()
             self.adb.check_root()
+
+            # Matikan Wi-Fi & auto_time agar bebas pop-up Teletran-1
+            self.adb.set_wifi(False)
             self.adb.set_auto_time(False)
+            time.sleep(0.5)
 
-            self.current_sim_date = self._get_device_date()
-            log_callback(f"[INIT] Tanggal awal emulator: {self.current_sim_date.strftime('%Y-%m-%d %H:%M')}")
+            # Set tanggal Android ke Tanggal Mulai pilihan user
+            self.adb.set_system_time(current_dt)
+            time.sleep(1.5)
+            verified_start = self.adb.get_system_date_str() or current_dt.strftime("%Y-%m-%d")
+            self.log(f"[INIT] Kalender Android diset ke: {verified_start}")
 
-            for i in range(1, cycles + 1):
+            # Klaim reward pertama pada tanggal mulai
+            self.adb.tap(skip_coords[0], skip_coords[1])
+            if not self._sleep(1.5):
+                return
+
+            for cycle in range(1, cycles + 1):
                 if not self.is_running:
-                    log_callback("[STOP] Proses dihentikan oleh pengguna.")
+                    self.log("[STOP] Farming dihentikan oleh pengguna.")
                     break
 
-                # Majukan tanggal simulasi
-                self.current_sim_date += timedelta(days=day_step)
-
-                if self.current_sim_date >= max_safe_date:
-                    log_callback("[WARN] Mendekati batas kalender Android 2038. Menghentikan loop dengan aman.")
+                current_dt += timedelta(days=step_days)
+                if current_dt >= max_safe_date:
+                    self.log("[WARN] Mencapai batas aman kalender Android (2037). Loop dihentikan.")
                     break
 
-                streak_day = ((i - 1) % 7) + 1
-                mode_label = f"Hari ke-{streak_day}/7" if day_step == 1 else "Reset Day 1"
-                log_callback(
-                    f"[Siklus {i}/{cycles} | {mode_label}] Tanggal -> {self.current_sim_date.strftime('%Y-%m-%d %H:%M')}"
+                self.adb.set_system_time(current_dt)
+                if not self._sleep(2.0):
+                    break
+
+                actual_date = self.adb.get_system_date_str() or current_dt.strftime("%Y-%m-%d")
+                self.log(
+                    f"[SIKLUS {cycle}/{cycles}] Tanggal Android: {actual_date} "
+                    f"(+{step_days} hari) -> Klik SKIP BONUS ({skip_coords[0]}, {skip_coords[1]})"
                 )
 
-                self.adb.set_system_time(self.current_sim_date)
-                time.sleep(2.5)  # Jeda agar pop-up Daily Reward siap diklik
+                # Ketuk 2x dengan jeda agar pop-up reward ter-klaim penuh
+                self.adb.tap(skip_coords[0], skip_coords[1])
+                if not self._sleep(1.2):
+                    break
+                self.adb.tap(skip_coords[0], skip_coords[1])
 
-                # Hanya klik tombol SKIP BONUS (tanpa klik tutup pop-up)
-                self.adb.tap(self.claim_x, self.claim_y)
-                time.sleep(1.8)
+                self.update_progress(cycle, cycles)
+                if not self._sleep(1.2):
+                    break
 
-            self.apply_time_fix(log_callback)
+            if self.is_running:
+                self.log("[DONE] Seluruh siklus farming selesai!")
 
         except ADBConnectionError as e:
-            log_callback(f"[ERROR] {e}")
+            self.log(f"[ERROR] {e}")
+        except Exception as e:
+            self.log(f"[ERROR] Kesalahan tak terduga: {e}")
         finally:
             self.is_running = False
+            self.on_finish()
 
     def stop(self):
-        """Memicu penghentian loop secara aman."""
         self.is_running = False
 
-    def apply_time_fix(self, log_callback=print):
-        """Mengembalikan jam ke 23:59 hari kemarin dan me-restart game."""
-        log_callback("[TIME FIX] Mengembalikan kalender ke waktu normal...")
-        yesterday_night = (datetime.now() - timedelta(days=1)).replace(hour=23, minute=59, second=30)
+    def reset_time_and_sync(self):
+        try:
+            self.log("[SYNC] Mengembalikan tanggal Android ke waktu asli...")
+            self.adb.connect()
+            self.adb.check_root()
 
-        self.adb.set_system_time(yesterday_night)
-        self.adb.restart_app(self.package_name)
-        self.adb.set_auto_time(True)
-        log_callback("[SELESAI] Kalender normal. Mainkan 1 misi di emulator sebelum sync ke HP.")
+            now_dt = datetime.now()
+            self.adb.set_system_time(now_dt)
+            self.adb.set_auto_time(True)
+            self.adb.set_wifi(False)
+            self.log(f"[SYNC] Waktu dikembalikan ke {now_dt.strftime('%Y-%m-%d %H:%M')} (Wi-Fi tetap OFF).")
+
+            self.log("[SYNC] Memuat ulang game...")
+            self.adb.restart_app(self.PACKAGE_NAME)
+            self.log(
+                "[SYNC] Game dibuka ulang! Lakukan 1x upgrade/misi offline dulu, "
+                "lalu klik 'Wi-Fi ON (Cloud Save)' untuk unggah save ke akun HP."
+            )
+        except Exception as e:
+            self.log(f"[ERROR SYNC] {e}")
+
+    def enable_wifi_for_cloud(self):
+        try:
+            self.adb.connect()
+            self.adb.set_wifi(True)
+            self.log("[CLOUD] Wi-Fi LDPlayer dinyalakan! Buka Settings -> Account/Facebook di game untuk Cloud Save.")
+        except Exception as e:
+            self.log(f"[ERROR WIFI] {e}")

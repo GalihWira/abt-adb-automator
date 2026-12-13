@@ -2,214 +2,247 @@ import json
 import os
 import threading
 import tkinter as tk
-from tkinter import ttk, scrolledtext
+from datetime import datetime
+from tkinter import scrolledtext, ttk
 from adb_helper import ADBHelper
 from farmer import ABTFarmer
 
 CONFIG_FILE = "config.json"
 
 
-class FarmerGUI:
+class ABTAutomatorApp:
     def __init__(self, root):
         self.root = root
         self.root.title("ABT ADB Automator - LDPlayer Edition")
-        self.root.geometry("490x530")
+        self.root.geometry("560x530")
         self.root.resizable(False, False)
 
-        self.farmer = None
         self.config = self._load_config()
+        self.farmer = None
+
         self._build_ui()
 
     def _load_config(self):
-        """Memuat pengaturan dari config.json jika ada."""
-        default_cfg = {
+        default = {
+            "config_version": 2,
             "adb_address": "emulator-5554",
-            "claim_x": 590,
-            "claim_y": 740
+            "skip_x": 590,
+            "skip_y": 805,
+            "mode": "streak",
+            "cycles": 70,
+            "start_date": datetime.now().strftime("%Y-%m-%d"),
         }
         if os.path.exists(CONFIG_FILE):
             try:
                 with open(CONFIG_FILE, "r") as f:
-                    return {**default_cfg, **json.load(f)}
+                    data = json.load(f)
+                    if data.get("config_version") != 2 and data.get("skip_y") == 740:
+                        data["skip_y"] = 805
+                    data["config_version"] = 2
+                    default.update(data)
             except Exception:
-                return default_cfg
-        return default_cfg
+                pass
+        return default
 
-    def _save_config(self, addr, cx, cy):
-        """Menyimpan pengaturan terakhir ke config.json."""
-        data = {
-            "adb_address": addr,
-            "claim_x": cx,
-            "claim_y": cy
-        }
-        with open(CONFIG_FILE, "w") as f:
-            json.dump(data, f, indent=4)
+    def _save_config(self):
+        try:
+            self.config["config_version"] = 2
+            self.config["adb_address"] = self.addr_var.get().strip() or "emulator-5554"
+            self.config["skip_x"] = int(self.x_var.get())
+            self.config["skip_y"] = int(self.y_var.get())
+            self.config["mode"] = self.mode_var.get()
+            self.config["cycles"] = int(self.cycles_var.get())
+            self.config["start_date"] = self.date_var.get().strip() or datetime.now().strftime("%Y-%m-%d")
+            with open(CONFIG_FILE, "w") as f:
+                json.dump(self.config, f, indent=2)
+        except Exception:
+            pass
 
     def _build_ui(self):
-        main_frame = ttk.Frame(self.root, padding=15)
-        main_frame.pack(fill=tk.BOTH, expand=True)
+        pad = {"padx": 10, "pady": 5}
 
-        # 1. Konfigurasi ADB & Koordinat SKIP BONUS
-        config_frame = ttk.LabelFrame(main_frame, text="Pengaturan Koneksi & Tombol SKIP BONUS (1600x900)", padding=10)
-        config_frame.pack(fill=tk.X, pady=(0, 10))
+        conn_frame = ttk.LabelFrame(self.root, text="Pengaturan Koneksi & Tombol SKIP BONUS (1600x900)")
+        conn_frame.pack(fill="x", **pad)
 
-        ttk.Label(config_frame, text="ADB Address:").grid(row=0, column=0, sticky=tk.W, pady=3)
-        self.adb_entry = ttk.Entry(config_frame, width=22)
-        self.adb_entry.insert(0, self.config["adb_address"])
-        self.adb_entry.grid(row=0, column=1, sticky=tk.W, padx=5)
+        ttk.Label(conn_frame, text="ADB Address:").grid(row=0, column=0, sticky="w", padx=8, pady=5)
+        self.addr_var = tk.StringVar(value=self.config["adb_address"])
+        ttk.Entry(conn_frame, textvariable=self.addr_var, width=22).grid(row=0, column=1, sticky="w", padx=5)
 
-        ttk.Label(config_frame, text="Koordinat SKIP BONUS:").grid(row=1, column=0, sticky=tk.W, pady=3)
-        claim_box = ttk.Frame(config_frame)
-        claim_box.grid(row=1, column=1, sticky=tk.W, padx=5)
+        ttk.Label(conn_frame, text="Koordinat SKIP BONUS:").grid(row=1, column=0, sticky="w", padx=8, pady=5)
+        coord_box = ttk.Frame(conn_frame)
+        coord_box.grid(row=1, column=1, sticky="w", padx=5)
+        self.x_var = tk.StringVar(value=str(self.config["skip_x"]))
+        self.y_var = tk.StringVar(value=str(self.config["skip_y"]))
+        ttk.Entry(coord_box, textvariable=self.x_var, width=6).pack(side="left")
+        ttk.Label(coord_box, text=" , ").pack(side="left")
+        ttk.Entry(coord_box, textvariable=self.y_var, width=6).pack(side="left")
 
-        self.x_entry = ttk.Entry(claim_box, width=8)
-        self.x_entry.insert(0, str(self.config["claim_x"]))
-        self.x_entry.pack(side=tk.LEFT)
-        ttk.Label(claim_box, text=" , ").pack(side=tk.LEFT)
-        self.y_entry = ttk.Entry(claim_box, width=8)
-        self.y_entry.insert(0, str(self.config["claim_y"]))
-        self.y_entry.pack(side=tk.LEFT)
+        ttk.Button(conn_frame, text="🎯 Tes Klik", command=self._test_click).grid(
+            row=0, column=2, rowspan=2, padx=15, ipadx=8, ipady=6
+        )
 
-        self.test_btn = ttk.Button(config_frame, text="🎯 Tes Klik", command=self.test_click)
-        self.test_btn.grid(row=0, column=2, rowspan=2, padx=(10, 0), sticky=tk.NS)
+        mode_frame = ttk.LabelFrame(self.root, text="Mode Farming & Kalender Mulai")
+        mode_frame.pack(fill="x", **pad)
 
-        # 2. Pengaturan Mode & Siklus Farming
-        farm_frame = ttk.LabelFrame(main_frame, text="Mode Farming Otomatis", padding=10)
-        farm_frame.pack(fill=tk.X, pady=(0, 10))
-
-        self.mode_var = tk.IntVar(value=1)
+        self.mode_var = tk.StringVar(value=self.config["mode"])
         ttk.Radiobutton(
-            farm_frame,
+            mode_frame,
             text="7-Day Full Streak (+1 Hari Berurutan - Gems + Coins + Pigs)",
             variable=self.mode_var,
-            value=1
-        ).grid(row=0, column=0, columnspan=3, sticky=tk.W)
-
+            value="streak",
+        ).pack(anchor="w", padx=8, pady=2)
         ttk.Radiobutton(
-            farm_frame,
+            mode_frame,
             text="Gems Only (+2 Hari / Reset Day 1 Terus)",
             variable=self.mode_var,
-            value=2
-        ).grid(row=1, column=0, columnspan=3, sticky=tk.W, pady=(2, 6))
+            value="gems",
+        ).pack(anchor="w", padx=8, pady=2)
 
-        ttk.Label(farm_frame, text="Jumlah Siklus (Maks 3650):").grid(row=2, column=0, sticky=tk.W)
-        self.cycles_entry = ttk.Entry(farm_frame, width=10)
-        self.cycles_entry.insert(0, "70")
-        self.cycles_entry.grid(row=2, column=1, sticky=tk.W, padx=5)
+        date_box = ttk.Frame(mode_frame)
+        date_box.pack(fill="x", padx=8, pady=4)
+        ttk.Label(date_box, text="Tanggal Mulai (YYYY-MM-DD):").pack(side="left")
+        self.date_var = tk.StringVar(value=self.config["start_date"])
+        ttk.Entry(date_box, textvariable=self.date_var, width=14).pack(side="left", padx=6)
+        ttk.Button(date_box, text="📅 Ambil dari Android", command=self._fetch_android_date).pack(
+            side="left", padx=4
+        )
 
-        preset_box = ttk.Frame(farm_frame)
-        preset_box.grid(row=2, column=2, sticky=tk.W)
-        for val in ["7", "70", "365", "1460"]:
+        cyc_box = ttk.Frame(mode_frame)
+        cyc_box.pack(fill="x", padx=8, pady=6)
+        ttk.Label(cyc_box, text="Jumlah Siklus (Maks 3650):").pack(side="left")
+        self.cycles_var = tk.StringVar(value=str(self.config["cycles"]))
+        ttk.Entry(cyc_box, textvariable=self.cycles_var, width=8).pack(side="left", padx=6)
+
+        for preset in [7, 70, 365, 1460]:
             ttk.Button(
-                preset_box,
-                text=val,
+                cyc_box,
+                text=str(preset),
                 width=5,
-                command=lambda v=val: self._set_cycles(v)
-            ).pack(side=tk.LEFT, padx=2)
+                command=lambda p=preset: self.cycles_var.set(str(p)),
+            ).pack(side="left", padx=2)
 
-        # 3. Tombol Kontrol Start / Stop
-        btn_frame = ttk.Frame(main_frame)
-        btn_frame.pack(fill=tk.X, pady=(0, 10))
+        ctrl_frame = ttk.Frame(self.root)
+        ctrl_frame.pack(fill="x", **pad)
 
-        self.start_btn = ttk.Button(btn_frame, text="▶ START", command=self.start_process)
-        self.start_btn.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 5))
+        self.start_btn = ttk.Button(ctrl_frame, text="▶ START", command=self._on_start)
+        self.start_btn.pack(side="left", expand=True, fill="x", padx=2)
 
-        self.stop_btn = ttk.Button(btn_frame, text="⏹ STOP", command=self.stop_process, state=tk.DISABLED)
-        self.stop_btn.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(5, 0))
+        self.stop_btn = ttk.Button(ctrl_frame, text="⏹ STOP", command=self._on_stop, state="disabled")
+        self.stop_btn.pack(side="left", expand=True, fill="x", padx=2)
 
-        # 4. Kotak Log Aktivitas
-        log_frame = ttk.LabelFrame(main_frame, text="Activity Log", padding=5)
-        log_frame.pack(fill=tk.BOTH, expand=True)
+        self.sync_btn = ttk.Button(ctrl_frame, text="🔄 Reset Tanggal & Sync", command=self._on_sync)
+        self.sync_btn.pack(side="left", expand=True, fill="x", padx=2)
 
-        self.log_area = scrolledtext.ScrolledText(log_frame, height=10, state=tk.DISABLED, font=("Consolas", 9))
-        self.log_area.pack(fill=tk.BOTH, expand=True)
+        self.wifi_btn = ttk.Button(ctrl_frame, text="🌐 Wi-Fi ON (Cloud Save)", command=self._on_wifi_on)
+        self.wifi_btn.pack(side="left", expand=True, fill="x", padx=2)
 
-    def _set_cycles(self, val):
-        self.cycles_entry.delete(0, tk.END)
-        self.cycles_entry.insert(0, val)
+        log_frame = ttk.LabelFrame(self.root, text="Activity Log")
+        log_frame.pack(fill="both", expand=True, **pad)
 
-    def write_log(self, message):
-        def _append():
-            self.log_area.config(state=tk.NORMAL)
-            self.log_area.insert(tk.END, message + "\n")
-            self.log_area.see(tk.END)
-            self.log_area.config(state=tk.DISABLED)
+        self.log_box = scrolledtext.ScrolledText(log_frame, height=11, font=("Consolas", 9), state="disabled")
+        self.log_box.pack(fill="both", expand=True, padx=5, pady=5)
 
-        self.root.after(0, _append)
+    def _log(self, msg):
+        def append():
+            self.log_box.configure(state="normal")
+            self.log_box.insert("end", msg + "\n")
+            self.log_box.see("end")
+            self.log_box.configure(state="disabled")
 
-    def _get_inputs(self):
-        addr = self.adb_entry.get().strip()
-        cx = int(self.x_entry.get().strip())
-        cy = int(self.y_entry.get().strip())
-        return addr, cx, cy
+        self.root.after(0, append)
 
-    def test_click(self):
+    def _update_progress(self, current, total):
+        self.root.after(0, lambda: self.root.title(f"ABT ADB Automator - Siklus {current}/{total}"))
+
+    def _on_finish(self):
+        def reset_ui():
+            self.start_btn.configure(state="normal")
+            self.stop_btn.configure(state="disabled")
+            self.sync_btn.configure(state="normal")
+            self.wifi_btn.configure(state="normal")
+            self.root.title("ABT ADB Automator - LDPlayer Edition")
+
+        self.root.after(0, reset_ui)
+
+    def _fetch_android_date(self):
+        def worker():
+            try:
+                adb = ADBHelper(self.addr_var.get())
+                adb.connect()
+                d_str = adb.get_system_date_str()
+                if d_str:
+                    self.root.after(0, lambda: self.date_var.set(d_str))
+                    self._log(f"[DATE] Tanggal dari Android: {d_str}")
+                else:
+                    self._log("[WARN] Tanggal Android kosong, silakan ketik manual di kotak Tanggal Mulai.")
+            except Exception as e:
+                self._log(f"[ERROR DATE] {e}")
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _test_click(self):
+        self._save_config()
+
+        def worker():
+            try:
+                adb = ADBHelper(self.addr_var.get())
+                adb.connect()
+                x, y = int(self.x_var.get()), int(self.y_var.get())
+                adb.tap(x, y)
+                self._log(f"[TEST] Klik dikirim ke ({x}, {y}) pada {adb.device}.")
+            except Exception as e:
+                self._log(f"[ERROR TEST] {e}")
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_start(self):
+        self._save_config()
         try:
-            addr, cx, cy = self._get_inputs()
+            cycles = min(max(1, int(self.cycles_var.get())), 3650)
+            skip_coords = (int(self.x_var.get()), int(self.y_var.get()))
+            start_date_str = self.date_var.get().strip()
         except ValueError:
-            self.write_log("[ERROR] Pastikan koordinat berupa angka!")
+            self._log("[ERROR] Koordinat dan jumlah siklus harus berupa angka.")
             return
 
-        self._save_config(addr, cx, cy)
-        adb = ADBHelper(device_address=addr)
-        farmer = ABTFarmer(adb=adb, claim_coords=(cx, cy))
+        self.start_btn.configure(state="disabled")
+        self.stop_btn.configure(state="normal")
+        self.sync_btn.configure(state="disabled")
+        self.wifi_btn.configure(state="disabled")
+
+        adb = ADBHelper(self.addr_var.get())
+        self.farmer = ABTFarmer(adb, self._log, self._update_progress, self._on_finish)
         threading.Thread(
-            target=farmer.test_click_sequence,
-            args=(self.write_log,),
-            daemon=True
+            target=self.farmer.start_farming,
+            args=(self.mode_var.get(), cycles, skip_coords, start_date_str),
+            daemon=True,
         ).start()
 
-    def start_process(self):
-        try:
-            addr, cx, cy = self._get_inputs()
-            cycles = int(self.cycles_entry.get().strip())
-            day_step = self.mode_var.get()
-
-            if cycles < 1:
-                self.write_log("[WARNING] Jumlah siklus minimal 1.")
-                return
-        except ValueError:
-            self.write_log("[ERROR] Pastikan koordinat dan jumlah siklus berupa angka!")
-            return
-
-        self._save_config(addr, cx, cy)
-
-        self.start_btn.config(state=tk.DISABLED)
-        self.stop_btn.config(state=tk.NORMAL)
-
-        adb = ADBHelper(device_address=addr)
-        self.farmer = ABTFarmer(
-            adb=adb,
-            claim_coords=(cx, cy)
-        )
-
-        worker = threading.Thread(
-            target=self._run_worker,
-            args=(cycles, day_step),
-            daemon=True
-        )
-        worker.start()
-
-    def _run_worker(self, cycles, day_step):
-        self.farmer.start_farming(
-            cycles=cycles,
-            day_step=day_step,
-            log_callback=self.write_log
-        )
-        self.root.after(0, self._reset_buttons)
-
-    def stop_process(self):
+    def _on_stop(self):
         if self.farmer:
-            self.write_log("[INFO] Menghentikan proses setelah siklus saat ini selesai...")
             self.farmer.stop()
-            self.stop_btn.config(state=tk.DISABLED)
+            self._log("[INFO] Menghentikan proses setelah langkah aktif selesai...")
 
-    def _reset_buttons(self):
-        self.start_btn.config(state=tk.NORMAL)
-        self.stop_btn.config(state=tk.DISABLED)
+    def _on_sync(self):
+        self._save_config()
+
+        def worker():
+            adb = ADBHelper(self.addr_var.get())
+            farmer = ABTFarmer(adb, self._log, self._update_progress, self._on_finish)
+            farmer.reset_time_and_sync()
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_wifi_on(self):
+        def worker():
+            adb = ADBHelper(self.addr_var.get())
+            farmer = ABTFarmer(adb, self._log, self._update_progress, self._on_finish)
+            farmer.enable_wifi_for_cloud()
+
+        threading.Thread(target=worker, daemon=True).start()
 
 
 if __name__ == "__main__":
     root = tk.Tk()
-    app = FarmerGUI(root)
+    app = ABTAutomatorApp(root)
     root.mainloop()
